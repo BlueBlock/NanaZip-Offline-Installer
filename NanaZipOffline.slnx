@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/NanaZipOffline.Core/NanaZipOffline.Core.csproj" />
+    <Project Path="src/NanaZipOffline.Helper/NanaZipOffline.Helper.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/NanaZipOffline.Core.Tests/NanaZipOffline.Core.Tests.csproj" />
+  </Folder>
+</Solution>

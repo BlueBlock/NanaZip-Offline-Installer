@@ -1,0 +1,26 @@
+# Build outputs
+bin/
+obj/
+artifacts/
+staging/
+out/
+*.binlog
+
+# IDE / user files
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Test results
+TestResults/
+*.trx
+
+# Downloaded upstream payloads & generated installers
+*.msixbundle
+*.msix
+*.msi
+*.wixpdb
+SHA256SUMS.txt
+upstream-manifest.json

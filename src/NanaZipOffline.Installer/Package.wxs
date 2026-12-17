@@ -1,0 +1,91 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+  <Package
+    Name="$(var.ProductName)"
+    Manufacturer="BlueBlock"
+    Version="$(var.ProductVersion)"
+    UpgradeCode="$(var.UpgradeCode)"
+    Scope="perMachine"
+    Language="1033">
+
+    <SummaryInformation
+      Description="$(var.ProductName) $(var.UpstreamVersion) ($(sys.BUILDARCH))"
+      Manufacturer="BlueBlock" />
+
+    <MajorUpgrade
+      Schedule="afterInstallInitialize"
+      DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+
+    <MediaTemplate EmbedCab="yes" CompressionLevel="none" />
+
+    <Launch
+      Condition="VersionNT &gt;= 603"
+      Message="[ProductName] requires Windows 10 version 2004 (Build 19041), Windows 11, or Windows Server 2022 or later." />
+
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/BlueBlock/NanaZip-Offline-Installer" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/M2Team/NanaZip" />
+    <Property Id="ARPCOMMENTS" Value="Offline and Active Directory GPO MSI wrapper for official Microsoft Store-signed $(var.ProductName) $(var.UpstreamVersion)." />
+
+    <ui:WixUI Id="WixUI_Minimal" />
+    <WixVariable Id="WixUILicenseRtf" Value="License.rtf" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="$(var.InstallFolderName)" />
+    </StandardDirectory>
+
+    <ComponentGroup Id="PayloadComponents" Directory="INSTALLFOLDER">
+      <Component Id="HelperExecutable" Guid="*">
+        <File Id="NanaZipOfflineHelperExe" Source="$(var.HelperDir)\NanaZipOffline.Helper.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="HelperConfig" Guid="*">
+        <File Id="NanaZipOfflineHelperConfig" Source="$(var.HelperDir)\NanaZipOffline.Helper.exe.config" KeyPath="yes" />
+      </Component>
+      <Component Id="CoreLibrary" Guid="*">
+        <File Id="NanaZipOfflineCoreDll" Source="$(var.HelperDir)\NanaZipOffline.Core.dll" KeyPath="yes" />
+      </Component>
+      <Component Id="MsixPayload" Guid="*">
+        <File Id="NanaZipMsixBundle" Source="$(var.PayloadDir)\$(var.MsixFileName)" KeyPath="yes" />
+      </Component>
+      <Component Id="LicensePayload" Guid="*">
+        <File Id="NanaZipLicenseXml" Source="$(var.PayloadDir)\$(var.LicenseFileName)" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="MainFeature" Title="$(var.ProductName)" Level="1">
+      <ComponentGroupRef Id="PayloadComponents" />
+    </Feature>
+
+    <SetProperty
+      Id="ProvisionNanaZip"
+      Value="&quot;[INSTALLFOLDER]NanaZipOffline.Helper.exe&quot; install --channel $(var.Channel) --package &quot;[INSTALLFOLDER]$(var.MsixFileName)&quot; --license &quot;[INSTALLFOLDER]$(var.LicenseFileName)&quot; --version $(var.UpstreamVersion)"
+      Before="ProvisionNanaZip"
+      Sequence="execute" />
+
+    <CustomAction
+      Id="ProvisionNanaZip"
+      BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)"
+      DllEntry="WixQuietExec"
+      Execute="deferred"
+      Return="check"
+      Impersonate="no" />
+
+    <SetProperty
+      Id="UninstallNanaZip"
+      Value="&quot;[INSTALLFOLDER]NanaZipOffline.Helper.exe&quot; uninstall --channel $(var.Channel)"
+      Before="UninstallNanaZip"
+      Sequence="execute" />
+
+    <CustomAction
+      Id="UninstallNanaZip"
+      BinaryRef="Wix4UtilCA_$(sys.BUILDARCHSHORT)"
+      DllEntry="WixQuietExec"
+      Execute="deferred"
+      Return="ignore"
+      Impersonate="no" />
+
+    <InstallExecuteSequence>
+      <Custom Action="ProvisionNanaZip" After="InstallFiles" Condition="NOT REMOVE=&quot;ALL&quot;" />
+      <Custom Action="UninstallNanaZip" Before="RemoveFiles" Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+  </Package>
+</Wix>

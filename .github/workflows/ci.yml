@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_NOLOGO: 1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build Core & Helper (Release)
+        run: dotnet build NanaZipOffline.slnx -c Release
+
+      - name: Run Unit Tests
+        run: dotnet test NanaZipOffline.slnx -c Release --no-build
+
+      - name: Audit NuGet Dependencies
+        shell: pwsh
+        run: |
+          $out = dotnet list NanaZipOffline.slnx package --vulnerable --include-transitive 2>&1 | Out-String
+          Write-Host $out
+          if ($LASTEXITCODE -ne 0 -or $out -match 'has the following vulnerable packages') {
+            throw "NuGet vulnerability audit failed."
+          }
+
+      - name: Smoke-Test WiX MSI Compilation (x64 & arm64, Stable & Preview)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path staging\Stable, staging\Preview -Force | Out-Null
+          Set-Content -Path staging\Stable\NanaZip.msixbundle -Value 'smoke-test-payload' -Encoding ASCII
+          Set-Content -Path staging\Stable\NanaZip.xml -Value '<License />' -Encoding ASCII
+          Set-Content -Path staging\Preview\NanaZipPreview.msixbundle -Value 'smoke-test-payload' -Encoding ASCII
+          Set-Content -Path staging\Preview\NanaZipPreview.xml -Value '<License />' -Encoding ASCII
+          @{
+            upstreamRepo = 'M2Team/NanaZip'
+            upstreamTag = '7.0.1.0'
+            upstreamName = 'Smoke Test'
+            upstreamUrl = 'https://github.com/M2Team/NanaZip'
+            prerelease = $false
+            publishedAt = '2026-01-01T00:00:00Z'
+            msiProductVersion = '7.0.1'
+            channels = @(
+              @{ channel = 'Stable'; assetPrefix = 'NanaZip' },
+              @{ channel = 'Preview'; assetPrefix = 'NanaZipPreview' }
+            )
+          } | ConvertTo-Json -Depth 4 | Set-Content -Path staging\upstream-manifest.json -Encoding UTF8
+
+          ./scripts/Build-Installers.ps1 -SkipDefenderScan

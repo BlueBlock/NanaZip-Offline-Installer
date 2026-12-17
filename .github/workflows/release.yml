@@ -1,0 +1,185 @@
+name: Sync & Publish Offline MSI Releases
+
+on:
+  schedule:
+    # Check M2Team/NanaZip daily at 06:00 UTC
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+    inputs:
+      upstream_tag:
+        description: 'Specific M2Team/NanaZip tag to package (leave blank to auto-detect newest unreleased tags)'
+        required: false
+        default: ''
+      force_rebuild:
+        description: 'Rebuild and overwrite an existing release for the selected tag'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-sync
+  cancel-in-progress: false
+
+jobs:
+  check-upstream:
+    runs-on: ubuntu-latest
+    outputs:
+      tags_json: ${{ steps.discover.outputs.tags_json }}
+      has_work: ${{ steps.discover.outputs.has_work }}
+    steps:
+      - name: Discover Unreleased Upstream Tags
+        id: discover
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.upstream_tag }}
+          FORCE_REBUILD: ${{ inputs.force_rebuild }}
+        shell: pwsh
+        run: |
+          $headers = @{
+            'Accept'               = 'application/vnd.github+json'
+            'Authorization'        = "Bearer $env:GH_TOKEN"
+            'User-Agent'           = 'NanaZip-Offline-Installer-Sync'
+            'X-GitHub-Api-Version' = '2022-11-28'
+          }
+
+          $targetTags = @()
+
+          if (-not [string]::IsNullOrWhiteSpace($env:INPUT_TAG)) {
+            $targetTags += $env:INPUT_TAG.Trim()
+          } else {
+            # Check latest 5 upstream releases (both Stable and Preview) that include paired .msixbundle + .xml
+            $upstreamReleases = Invoke-RestMethod -Uri 'https://api.github.com/repos/M2Team/NanaZip/releases?per_page=5' -Headers $headers
+            $existingReleases = Invoke-RestMethod -Uri "https://api.github.com/repos/$env:GITHUB_REPOSITORY/releases?per_page=100" -Headers $headers
+            $existingTags = @($existingReleases | ForEach-Object { $_.tag_name })
+
+            foreach ($rel in ($upstreamReleases | Where-Object { -not $_.draft })) {
+              $hasStable = ($rel.assets | Where-Object { $_.name -match '^NanaZip_.*\.msixbundle$' }) -and
+                           ($rel.assets | Where-Object { $_.name -match '^NanaZip_.*\.xml$' })
+              $hasPreview = ($rel.assets | Where-Object { $_.name -match '^NanaZipPreview_.*\.msixbundle$' }) -and
+                            ($rel.assets | Where-Object { $_.name -match '^NanaZipPreview_.*\.xml$' })
+
+              if (-not ($hasStable -or $hasPreview)) {
+                continue
+              }
+
+              if ($existingTags -notcontains $rel.tag_name) {
+                $targetTags += $rel.tag_name
+              }
+            }
+          }
+
+          if ($targetTags.Count -gt 0) {
+            # Publish oldest missing tag first so GitHub's "Latest" badge stays accurate
+            [array]::Reverse($targetTags)
+            $json = ConvertTo-Json -InputObject @($targetTags) -Compress
+            "tags_json=$json" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            "has_work=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            Write-Host "Tags to build: $json"
+          } else {
+            "tags_json=[]" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            "has_work=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+            Write-Host "Up to date with M2Team/NanaZip."
+          }
+
+  build-and-publish:
+    needs: check-upstream
+    if: needs.check-upstream.outputs.has_work == 'true'
+    runs-on: windows-latest
+    strategy:
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        tag: ${{ fromJson(needs.check-upstream.outputs.tags_json) }}
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_NOLOGO: 1
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Fetch Official M2Team/NanaZip Release Assets
+        shell: pwsh
+        run: ./scripts/Fetch-UpstreamRelease.ps1 -Tag "${{ matrix.tag }}"
+
+      - name: Build, Test, Audit, and Scan MSI Installers
+        shell: pwsh
+        run: ./scripts/Build-Installers.ps1
+
+      - name: Generate Release Notes
+        shell: pwsh
+        run: |
+          $manifest = Get-Content -Path 'artifacts\upstream-manifest.json' -Raw | ConvertFrom-Json
+          $sums = Get-Content -Path 'artifacts\SHA256SUMS.txt'
+
+          $notes = @()
+          $notes += "## Offline & Active Directory GPO MSI Installers for $($manifest.upstreamName)"
+          $notes += ""
+          $notes += "These Windows Installer (\`.msi\`) packages wrap the **unmodified, official Microsoft Store-signed** \`.msixbundle\` and offline \`.xml\` license files from [$($manifest.upstreamRepo) $($manifest.upstreamTag)]($($manifest.upstreamUrl))."
+          $notes += ""
+          $notes += "### Quick Usage"
+          $notes += "- **Interactive:** Double-click the \`.msi\` for your architecture (\`x64\` or \`arm64\`)."
+          $notes += "- **Silent / Scripted:** \`msiexec /i NanaZip-Offline-$($manifest.msiProductVersion)-x64.msi /qn\`"
+          $notes += "- **Active Directory GPO:** Assign under *Computer Configuration -> Policies -> Software Settings -> Software installation*."
+          $notes += ""
+          $notes += "### Embedded Upstream Payloads (SHA-256 Verification)"
+          $notes += "| Channel | Upstream Asset | SHA-256 |"
+          $notes += "|---|---|---|"
+          foreach ($ch in $manifest.channels) {
+            $notes += "| $($ch.channel) | [$($ch.msixAssetName)]($($ch.msixUrl)) | \`$($ch.msixSha256)\` |"
+            $notes += "| $($ch.channel) | [$($ch.xmlAssetName)]($($ch.xmlUrl)) | \`$($ch.xmlSha256)\` |"
+          }
+          $notes += ""
+          $notes += "### MSI Installer Checksums (SHA-256)"
+          $notes += '```text'
+          $notes += $sums
+          $notes += '```'
+
+          $notes | Set-Content -Path 'artifacts\release-notes.md' -Encoding UTF8
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        run: |
+          $manifest = Get-Content -Path 'artifacts\upstream-manifest.json' -Raw | ConvertFrom-Json
+          $tag = [string]$manifest.upstreamTag
+          $title = "$($manifest.upstreamName) - Offline MSI Installers"
+
+          $exists = $false
+          try {
+            gh release view $tag --repo $env:GITHUB_REPOSITORY | Out-Null
+            if ($LASTEXITCODE -eq 0) { $exists = $true }
+          } catch { $exists = $false }
+
+          $uploadFiles = @(Get-ChildItem -Path 'artifacts' -Filter '*.msi' | ForEach-Object { $_.FullName })
+          $uploadFiles += (Resolve-Path 'artifacts\SHA256SUMS.txt').Path
+          $uploadFiles += (Resolve-Path 'artifacts\upstream-manifest.json').Path
+
+          if ($exists) {
+            if ('${{ inputs.force_rebuild }}' -ne 'true') {
+              Write-Host "Release $tag already exists and force_rebuild is false; skipping publish."
+              exit 0
+            }
+            gh release upload $tag @uploadFiles --repo $env:GITHUB_REPOSITORY --clobber
+            gh release edit $tag --repo $env:GITHUB_REPOSITORY --title $title --notes-file 'artifacts\release-notes.md'
+          } else {
+            $createArgs = @(
+              'release', 'create', $tag,
+              '--repo', $env:GITHUB_REPOSITORY,
+              '--title', $title,
+              '--notes-file', 'artifacts\release-notes.md'
+            )
+            if ($manifest.prerelease) {
+              $createArgs += '--prerelease'
+            }
+            $createArgs += $uploadFiles
+            & gh @createArgs
+            if ($LASTEXITCODE -ne 0) { throw "gh release create failed with exit code $LASTEXITCODE" }
+          }

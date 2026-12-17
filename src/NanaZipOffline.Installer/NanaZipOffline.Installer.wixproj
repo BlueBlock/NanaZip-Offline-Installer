@@ -1,0 +1,34 @@
+<Project Sdk="WixToolset.Sdk/7.0.0">
+  <PropertyGroup>
+    <Channel Condition="'$(Channel)' == ''">Stable</Channel>
+    <InstallerPlatform Condition="'$(InstallerPlatform)' == ''">x64</InstallerPlatform>
+    <ProductVersion Condition="'$(ProductVersion)' == ''">1.0.0</ProductVersion>
+    <UpstreamVersion Condition="'$(UpstreamVersion)' == ''">$(ProductVersion).0</UpstreamVersion>
+    <HelperDir Condition="'$(HelperDir)' == ''">$(MSBuildThisFileDirectory)..\NanaZipOffline.Helper\bin\Release\net48</HelperDir>
+    <PayloadDir Condition="'$(PayloadDir)' == ''">$(MSBuildThisFileDirectory)..\..\staging\$(Channel)</PayloadDir>
+
+    <ProductName Condition="'$(Channel)' == 'Stable'">NanaZip Offline Installer</ProductName>
+    <ProductName Condition="'$(Channel)' == 'Preview'">NanaZip Preview Offline Installer</ProductName>
+
+    <InstallFolderName Condition="'$(Channel)' == 'Stable'">NanaZip Offline Installer</InstallFolderName>
+    <InstallFolderName Condition="'$(Channel)' == 'Preview'">NanaZip Preview Offline Installer</InstallFolderName>
+
+    <UpgradeCode Condition="'$(Channel)' == 'Stable'">8C9F2A14-6E3B-4B71-9D4A-2F81E5C03A11</UpgradeCode>
+    <UpgradeCode Condition="'$(Channel)' == 'Preview'">3E7B4D92-1A6C-4F08-B5E2-9C40D7A61F22</UpgradeCode>
+
+    <AssetPrefix Condition="'$(Channel)' == 'Stable'">NanaZip</AssetPrefix>
+    <AssetPrefix Condition="'$(Channel)' == 'Preview'">NanaZipPreview</AssetPrefix>
+
+    <MsixFileName>$(AssetPrefix).msixbundle</MsixFileName>
+    <LicenseFileName>$(AssetPrefix).xml</LicenseFileName>
+
+    <OutputName>$(AssetPrefix)-Offline-$(ProductVersion)-$(InstallerPlatform)</OutputName>
+    <IntermediateOutputPath>obj\$(Configuration)\$(Channel)\$(InstallerPlatform)\</IntermediateOutputPath>
+    <DefineConstants>$(DefineConstants);Channel=$(Channel);ProductName=$(ProductName);InstallFolderName=$(InstallFolderName);UpgradeCode=$(UpgradeCode);ProductVersion=$(ProductVersion);UpstreamVersion=$(UpstreamVersion);MsixFileName=$(MsixFileName);LicenseFileName=$(LicenseFileName);PayloadDir=$(PayloadDir);HelperDir=$(HelperDir)</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WixToolset.UI.wixext" />
+    <PackageReference Include="WixToolset.Util.wixext" />
+  </ItemGroup>
+</Project>
