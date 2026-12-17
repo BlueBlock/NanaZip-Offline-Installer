@@ -42,11 +42,14 @@ jobs:
       - name: Smoke-Test WiX MSI Compilation (x64 & arm64, Stable & Preview)
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Path staging\Stable, staging\Preview -Force | Out-Null
+          New-Item -ItemType Directory -Path staging\Stable, staging\Preview, staging\PolicyDefinitions\en-US -Force | Out-Null
           Set-Content -Path staging\Stable\NanaZip.msixbundle -Value 'smoke-test-payload' -Encoding ASCII
           Set-Content -Path staging\Stable\NanaZip.xml -Value '<License />' -Encoding ASCII
           Set-Content -Path staging\Preview\NanaZipPreview.msixbundle -Value 'smoke-test-payload' -Encoding ASCII
           Set-Content -Path staging\Preview\NanaZipPreview.xml -Value '<License />' -Encoding ASCII
+          Set-Content -Path staging\PolicyDefinitions\NanaZip.admx -Value '<policyDefinitions />' -Encoding ASCII
+          Set-Content -Path staging\PolicyDefinitions\en-US\NanaZip.adml -Value '<policyDefinitionResources />' -Encoding ASCII
+          Compress-Archive -Path staging\PolicyDefinitions\* -DestinationPath staging\NanaZip-GPO-PolicyDefinitions-7.0.1.0.zip -Force
           @{
             upstreamRepo = 'M2Team/NanaZip'
             upstreamTag = '7.0.1.0'
@@ -56,9 +59,39 @@ jobs:
             publishedAt = '2026-01-01T00:00:00Z'
             msiProductVersion = '7.0.1'
             channels = @(
-              @{ channel = 'Stable'; assetPrefix = 'NanaZip' },
-              @{ channel = 'Preview'; assetPrefix = 'NanaZipPreview' }
+              @{
+                channel = 'Stable'
+                assetPrefix = 'NanaZip'
+                msixAssetName = 'NanaZip_7.0.1.0.msixbundle'
+                msixUrl = 'https://github.com/M2Team/NanaZip'
+                msixSha256 = '0000000000000000000000000000000000000000000000000000000000000000'
+                xmlAssetName = 'NanaZip_7.0.1.0.xml'
+                xmlUrl = 'https://github.com/M2Team/NanaZip'
+                xmlSha256 = '0000000000000000000000000000000000000000000000000000000000000000'
+              },
+              @{
+                channel = 'Preview'
+                assetPrefix = 'NanaZipPreview'
+                msixAssetName = 'NanaZipPreview_7.0.1.0.msixbundle'
+                msixUrl = 'https://github.com/M2Team/NanaZip'
+                msixSha256 = '0000000000000000000000000000000000000000000000000000000000000000'
+                xmlAssetName = 'NanaZipPreview_7.0.1.0.xml'
+                xmlUrl = 'https://github.com/M2Team/NanaZip'
+                xmlSha256 = '0000000000000000000000000000000000000000000000000000000000000000'
+              }
             )
+            policyDefinitions = @{
+              zipFileName = 'NanaZip-GPO-PolicyDefinitions-7.0.1.0.zip'
+              admxUrl = 'https://raw.githubusercontent.com/M2Team/NanaZip/7.0.1.0/Documents/PolicyDefinitions/NanaZip.admx'
+              admxSha256 = '0000000000000000000000000000000000000000000000000000000000000000'
+              admlUrl = 'https://raw.githubusercontent.com/M2Team/NanaZip/7.0.1.0/Documents/PolicyDefinitions/en-US/NanaZip.adml'
+              admlSha256 = '0000000000000000000000000000000000000000000000000000000000000000'
+            }
           } | ConvertTo-Json -Depth 4 | Set-Content -Path staging\upstream-manifest.json -Encoding UTF8
 
           ./scripts/Build-Installers.ps1 -SkipDefenderScan
+          ./scripts/Write-ReleaseNotes.ps1
+          $sums = Get-Content -Path artifacts\SHA256SUMS.txt -Raw
+          if ($sums -notmatch 'NanaZip-GPO-PolicyDefinitions-7\.0\.1\.0\.zip') {
+            throw "Expected GPO PolicyDefinitions zip in artifacts\SHA256SUMS.txt."
+          }

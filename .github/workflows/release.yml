@@ -112,7 +112,31 @@ jobs:
 
       - name: Build, Test, Audit, and Scan MSI Installers
         shell: pwsh
-        run: ./scripts/Build-Installers.ps1
+        env:
+          SIGNING_PFX_BASE64: ${{ secrets.SIGNING_PFX_BASE64 }}
+          SIGNING_PFX_PASSWORD: ${{ secrets.SIGNING_PFX_PASSWORD }}
+          SIGNING_TIMESTAMP_URL: ${{ vars.SIGNING_TIMESTAMP_URL }}
+        run: |
+          $buildArgs = @{}
+          $tempPfx = $null
+          try {
+            if (-not [string]::IsNullOrWhiteSpace($env:SIGNING_PFX_BASE64)) {
+              $tempPfx = Join-Path $env:RUNNER_TEMP 'codesign.pfx'
+              [System.IO.File]::WriteAllBytes($tempPfx, [Convert]::FromBase64String($env:SIGNING_PFX_BASE64))
+              $buildArgs['PfxPath'] = $tempPfx
+              if (-not [string]::IsNullOrWhiteSpace($env:SIGNING_TIMESTAMP_URL)) {
+                $buildArgs['TimestampUrl'] = $env:SIGNING_TIMESTAMP_URL
+              }
+              Write-Host "Authenticode signing enabled via SIGNING_PFX_BASE64 secret."
+            } else {
+              Write-Host "No SIGNING_PFX_BASE64 secret configured; building unsigned artifacts."
+            }
+            ./scripts/Build-Installers.ps1 @buildArgs
+          } finally {
+            if ($null -ne $tempPfx -and (Test-Path -LiteralPath $tempPfx)) {
+              Remove-Item -LiteralPath $tempPfx -Force -ErrorAction SilentlyContinue
+            }
+          }
 
       - name: Generate Release Notes
         shell: pwsh
@@ -132,6 +156,7 @@ jobs:
           } catch { $exists = $false }
 
           $uploadFiles = @(Get-ChildItem -Path 'artifacts' -Filter '*.msi' | ForEach-Object { $_.FullName })
+          $uploadFiles += @(Get-ChildItem -Path 'artifacts' -Filter 'NanaZip-GPO-PolicyDefinitions-*.zip' | ForEach-Object { $_.FullName })
           $uploadFiles += (Resolve-Path 'artifacts\SHA256SUMS.txt').Path
           $uploadFiles += (Resolve-Path 'artifacts\upstream-manifest.json').Path
 

@@ -24,9 +24,16 @@ $notes = @(
     "- **Interactive:** Double-click the ${bt}.msi${bt} for your architecture (${bt}x64${bt} or ${bt}arm64${bt})."
     "- **Silent / Scripted:** ${bt}msiexec /i NanaZip-Offline-$($manifest.msiProductVersion)-x64.msi /qn${bt}"
     "- **Active Directory GPO:** Assign under *Computer Configuration -> Policies -> Software Settings -> Software installation*."
+)
+
+if ($manifest.PSObject.Properties['policyDefinitions'] -and $null -ne $manifest.policyDefinitions) {
+    $notes += "- **ADMX / ADML Templates:** Extract ${bt}$($manifest.policyDefinitions.zipFileName)${bt} directly into ${bt}\\<domain>\SYSVOL\<domain>\Policies\PolicyDefinitions\${bt}."
+}
+
+$notes += @(
     ""
-    "### Embedded Upstream Payloads (SHA-256 Verification)"
-    "| Channel | Upstream Asset | SHA-256 |"
+    "### Embedded Upstream Payloads & GPO Templates (SHA-256 Verification)"
+    "| Channel / Scope | Upstream Asset | SHA-256 |"
     "|---|---|---|"
 )
 
@@ -35,8 +42,14 @@ foreach ($ch in $manifest.channels) {
     $notes += "| $($ch.channel) | [$($ch.xmlAssetName)]($($ch.xmlUrl)) | ${bt}$($ch.xmlSha256)${bt} |"
 }
 
+if ($manifest.PSObject.Properties['policyDefinitions'] -and $null -ne $manifest.policyDefinitions) {
+    $pd = $manifest.policyDefinitions
+    $notes += "| GPO Policy | [NanaZip.admx]($($pd.admxUrl)) | ${bt}$($pd.admxSha256)${bt} |"
+    $notes += "| GPO Policy | [en-US/NanaZip.adml]($($pd.admlUrl)) | ${bt}$($pd.admlSha256)${bt} |"
+}
+
 $notes += ""
-$notes += "### MSI Installer Checksums (SHA-256)"
+$notes += "### Release Asset Checksums (SHA-256)"
 $notes += "${fence}text"
 $notes += $sums
 $notes += $fence

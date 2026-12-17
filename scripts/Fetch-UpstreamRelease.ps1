@@ -119,6 +119,58 @@ if ($verParts.Length -lt 3) {
 }
 $msiProductVersion = "$($verParts[0]).$($verParts[1]).$($verParts[2])"
 
+$policyDefinitions = $null
+$policyDir = Join-Path $StagingRoot 'PolicyDefinitions'
+$policyEnUsDir = Join-Path $policyDir 'en-US'
+$admxUrl = "https://raw.githubusercontent.com/$UpstreamRepo/$upstreamTag/Documents/PolicyDefinitions/NanaZip.admx"
+$admlUrl = "https://raw.githubusercontent.com/$UpstreamRepo/$upstreamTag/Documents/PolicyDefinitions/en-US/NanaZip.adml"
+
+New-Item -ItemType Directory -Path $policyEnUsDir -Force | Out-Null
+$admxDest = Join-Path $policyDir 'NanaZip.admx'
+$admlDest = Join-Path $policyEnUsDir 'NanaZip.adml'
+
+Write-Host "Downloading GPO policy template NanaZip.admx from tag $upstreamTag..."
+Invoke-WebRequest -Uri $admxUrl -OutFile $admxDest -Headers @{ 'User-Agent' = 'NanaZip-Offline-Installer-Builder' }
+
+Write-Host "Downloading GPO policy language file en-US/NanaZip.adml from tag $upstreamTag..."
+Invoke-WebRequest -Uri $admlUrl -OutFile $admlDest -Headers @{ 'User-Agent' = 'NanaZip-Offline-Installer-Builder' }
+
+# Validate downloaded ADMX/ADML are well-formed XML
+[void]([xml](Get-Content -Path $admxDest -Raw))
+[void]([xml](Get-Content -Path $admlDest -Raw))
+
+$admxHash = (Get-FileHash -Path $admxDest -Algorithm SHA256).Hash.ToLowerInvariant()
+$admlHash = (Get-FileHash -Path $admlDest -Algorithm SHA256).Hash.ToLowerInvariant()
+
+$policyZipName = "NanaZip-GPO-PolicyDefinitions-$cleanVersion.zip"
+$policyZipPath = Join-Path $StagingRoot $policyZipName
+if (Test-Path $policyZipPath) {
+    Remove-Item -LiteralPath $policyZipPath -Force
+}
+
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zipArchive = [System.IO.Compression.ZipFile]::Open($policyZipPath, [System.IO.Compression.ZipArchiveMode]::Create)
+try {
+    [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+        $zipArchive, $admxDest, 'NanaZip.admx', [System.IO.Compression.CompressionLevel]::Optimal)
+    [void][System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+        $zipArchive, $admlDest, 'en-US/NanaZip.adml', [System.IO.Compression.CompressionLevel]::Optimal)
+} finally {
+    $zipArchive.Dispose()
+}
+
+$policyZipHash = (Get-FileHash -Path $policyZipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+$policyDefinitions = [ordered]@{
+    zipFileName  = $policyZipName
+    zipSizeBytes = (Get-Item $policyZipPath).Length
+    zipSha256    = $policyZipHash
+    admxUrl      = $admxUrl
+    admxSha256   = $admxHash
+    admlUrl      = $admlUrl
+    admlSha256   = $admlHash
+}
+Write-Host "Packaged GPO policy templates: $policyZipName ($($policyDefinitions.zipSizeBytes) bytes)"
+
 $manifest = [ordered]@{
     upstreamRepo      = $UpstreamRepo
     upstreamTag       = $upstreamTag
@@ -128,6 +180,7 @@ $manifest = [ordered]@{
     publishedAt       = [string]$release.published_at
     msiProductVersion = $msiProductVersion
     channels          = $manifestChannels
+    policyDefinitions = $policyDefinitions
 }
 
 $manifestPath = Join-Path $StagingRoot 'upstream-manifest.json'
