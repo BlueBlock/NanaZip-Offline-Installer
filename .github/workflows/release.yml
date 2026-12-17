@@ -116,34 +116,7 @@ jobs:
 
       - name: Generate Release Notes
         shell: pwsh
-        run: |
-          $manifest = Get-Content -Path 'artifacts\upstream-manifest.json' -Raw | ConvertFrom-Json
-          $sums = Get-Content -Path 'artifacts\SHA256SUMS.txt'
-
-          $notes = @()
-          $notes += "## Offline & Active Directory GPO MSI Installers for $($manifest.upstreamName)"
-          $notes += ""
-          $notes += "These Windows Installer (\`.msi\`) packages wrap the **unmodified, official Microsoft Store-signed** \`.msixbundle\` and offline \`.xml\` license files from [$($manifest.upstreamRepo) $($manifest.upstreamTag)]($($manifest.upstreamUrl))."
-          $notes += ""
-          $notes += "### Quick Usage"
-          $notes += "- **Interactive:** Double-click the \`.msi\` for your architecture (\`x64\` or \`arm64\`)."
-          $notes += "- **Silent / Scripted:** \`msiexec /i NanaZip-Offline-$($manifest.msiProductVersion)-x64.msi /qn\`"
-          $notes += "- **Active Directory GPO:** Assign under *Computer Configuration -> Policies -> Software Settings -> Software installation*."
-          $notes += ""
-          $notes += "### Embedded Upstream Payloads (SHA-256 Verification)"
-          $notes += "| Channel | Upstream Asset | SHA-256 |"
-          $notes += "|---|---|---|"
-          foreach ($ch in $manifest.channels) {
-            $notes += "| $($ch.channel) | [$($ch.msixAssetName)]($($ch.msixUrl)) | \`$($ch.msixSha256)\` |"
-            $notes += "| $($ch.channel) | [$($ch.xmlAssetName)]($($ch.xmlUrl)) | \`$($ch.xmlSha256)\` |"
-          }
-          $notes += ""
-          $notes += "### MSI Installer Checksums (SHA-256)"
-          $notes += '```text'
-          $notes += $sums
-          $notes += '```'
-
-          $notes | Set-Content -Path 'artifacts\release-notes.md' -Encoding UTF8
+        run: ./scripts/Write-ReleaseNotes.ps1
 
       - name: Publish GitHub Release
         shell: pwsh
