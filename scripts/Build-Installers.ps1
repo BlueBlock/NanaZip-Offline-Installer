@@ -44,7 +44,7 @@ New-Item -ItemType Directory -Path $ArtifactsDir -Force | Out-Null
 
 $builtMsis = @()
 
-Write-Host "=== 4. Building WiX v7 MSI Packages ==="
+Write-Host "=== 4. Building WiX v5 MSI Packages ==="
 foreach ($channelInfo in $manifest.channels) {
     $channel = [string]$channelInfo.channel
     $payloadDir = Join-Path $StagingRoot $channel

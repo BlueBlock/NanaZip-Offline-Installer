@@ -54,7 +54,7 @@ msiexec /x NanaZip-Offline-7.0.1882-x64.msi /qn
 
 ## Building Locally
 
-Prerequisites: [.NET 10 SDK](https://dotnet.microsoft.com/) (WiX Toolset v7 SDK restores automatically via NuGet).
+Prerequisites: [.NET 10 SDK](https://dotnet.microsoft.com/) (WiX Toolset v5 SDK restores automatically via NuGet).
 
 ```powershell
 # 1. Download official M2Team/NanaZip release assets (.msixbundle + .xml)
